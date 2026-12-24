@@ -1,0 +1,29 @@
+{
+    "name": "eonfoundry/fedex-track-rest",
+    "description": "FedEx tracking over the REST Track API, with the request and reply objects of jeremy-dunn/php-fedex-api-wrapper",
+    "type": "library",
+    "keywords": ["fedex", "tracking", "track", "rest", "soap", "migration", "shipping"],
+    "homepage": "https://eonfoundry.dev",
+    "license": "MIT",
+    "require": {
+        "php": ">=7.4",
+        "ext-curl": "*",
+        "ext-json": "*"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^9.6 || ^10.5 || ^11.5"
+    },
+    "autoload": {
+        "psr-4": {
+            "EonFoundry\\FedEx\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "EonFoundry\\FedEx\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "phpunit"
+    }
+}

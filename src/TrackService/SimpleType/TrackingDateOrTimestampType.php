@@ -1,0 +1,18 @@
+<?php
+
+namespace EonFoundry\FedEx\TrackService\SimpleType;
+
+use EonFoundry\FedEx\AbstractSimpleType;
+
+class TrackingDateOrTimestampType extends AbstractSimpleType
+{
+    const _ACTUAL_DELIVERY = 'ACTUAL_DELIVERY';
+    const _ACTUAL_PICKUP = 'ACTUAL_PICKUP';
+    const _ACTUAL_TENDER = 'ACTUAL_TENDER';
+    const _ANTICIPATED_TENDER = 'ANTICIPATED_TENDER';
+    const _APPOINTMENT_DELIVERY = 'APPOINTMENT_DELIVERY';
+    const _ESTIMATED_DELIVERY = 'ESTIMATED_DELIVERY';
+    const _ESTIMATED_PICKUP = 'ESTIMATED_PICKUP';
+    const _ESTIMATED_RETURN_TO_STATION = 'ESTIMATED_RETURN_TO_STATION';
+    const _SHIP = 'SHIP';
+}
