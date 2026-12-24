@@ -176,6 +176,84 @@ final class ReplyTest extends TestCase
         self::assertSame('SHIPPER', $detail->PossessionStatus);
     }
 
+    /**
+     * Field names as in answers of the live service that others have published. The schema differs.
+     */
+    public function testFieldNamesOfRecordedAnswers(): void
+    {
+        $changes = [
+            'additionalTrackingInfo' => ['packageIdentifiers' => [
+                ['type' => 'PURCHASE_ORDER', 'values' => ['PO-1', 'PO-2'], 'carrierCode' => 'FDXE'],
+            ]],
+            'shipmentDetails' => ['possessionStatus' => false],
+        ];
+        $answer = self::parcels([
+            ['111111111111', $changes],
+            ['222222222222', ['shipmentDetails' => ['possessionStatus' => true]]],
+        ]);
+        $reply = self::reply($answer, ['111111111111', '222222222222']);
+        $detail = $reply->CompletedTrackDetails[0]->TrackDetails[0];
+
+        self::assertCount(2, $detail->OtherIdentifiers);
+        self::assertSame('PURCHASE_ORDER', $detail->OtherIdentifiers[1]->PackageIdentifier->Type);
+        self::assertSame('PO-2', $detail->OtherIdentifiers[1]->PackageIdentifier->Value);
+        self::assertSame('FDXE', $detail->OtherIdentifiers[1]->CarrierCode);
+        self::assertSame('SHIPPER', $detail->PossessionStatus);
+        self::assertNull($reply->CompletedTrackDetails[1]->TrackDetails[0]->PossessionStatus);
+    }
+
+    public function testStatusTimeIsTheLatestScanInAnyOrder(): void
+    {
+        $answer = self::parcels([['111111111111', ['scanEvents' => [
+            ['date' => '2026-03-01T09:00:00-06:00', 'eventType' => 'PU'],
+            // Later, although the clock shows less.
+            ['date' => '2026-03-01T08:30:00-08:00', 'eventType' => 'XX', 'derivedStatusCode' => 'PU'],
+            ['date' => '2026-03-02T09:00:00-06:00', 'eventType' => 'AR', 'derivedStatusCode' => 'IT'],
+        ]]]]);
+        $detail = self::reply($answer, ['111111111111'])->CompletedTrackDetails[0]->TrackDetails[0];
+
+        self::assertSame('2026-03-01T08:30:00-08:00', $detail->StatusDetail->CreationTime);
+    }
+
+    public function testUniqueIdentifierTellsParcelsWithOneNumberApart(): void
+    {
+        $info = ['trackingNumberInfo' => ['trackingNumberUniqueId' => 'first']];
+        $other = ['trackingNumberInfo' => ['trackingNumberUniqueId' => 'second']];
+        $answer = self::parcels([['111111111111', $info], ['111111111111', $other]]);
+        $trackRequest = self::trackRequest('111111111111', '111111111111');
+        $trackRequest->SelectionDetails[0]->TrackingNumberUniqueIdentifier = 'second';
+        $trackRequest->SelectionDetails[1]->TrackingNumberUniqueIdentifier = 'first';
+        $request = new Request(new FakeTransport(self::answer('oauth-200'), $answer), new ArrayTokenStore());
+        $completed = $request->getTrackReply($trackRequest)->CompletedTrackDetails;
+
+        self::assertCount(2, $completed);
+        self::assertSame('second', $completed[0]->TrackDetails[0]->TrackingNumberUniqueIdentifier);
+        self::assertSame('first', $completed[1]->TrackDetails[0]->TrackingNumberUniqueIdentifier);
+    }
+
+    public function testOnlyResultAnswersTheOnlyNumber(): void
+    {
+        $reply = self::reply(self::parcels([['999999999999']]), ['111111111111']);
+
+        self::assertSame(['999999999999'], self::numbers($reply));
+        self::assertSame('SUCCESS', $reply->CompletedTrackDetails[0]->TrackDetails[0]->Notification->Severity);
+    }
+
+    public function testResultWithoutDetailsIsAnError(): void
+    {
+        $body = '{"output":{"completeTrackResults":[{"trackingNumber":"111111111111","trackResults":[]}]}}';
+        $reply = self::reply(new Response(200, $body), ['111111111111']);
+
+        self::assertSame(['111111111111'], self::numbers($reply));
+        self::assertSame('NO.RESULT', $reply->CompletedTrackDetails[0]->TrackDetails[0]->Notification->Code);
+    }
+
+    public function testErrorsInAnUnknownFormatAreNotASuccess(): void
+    {
+        $this->expectException(TransportException::class);
+        self::reply(new Response(500, '{"errors":["Something went wrong"]}'));
+    }
+
     public function testResultsFollowTheOrderOfTheRequest(): void
     {
         $answer = self::parcels([['333333333333'], ['111111111111'], ['222222222222']]);

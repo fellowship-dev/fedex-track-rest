@@ -70,6 +70,21 @@ final class RequestMapper
     }
 
     /**
+     * The unique identifiers in the order of the request, '' where there is none.
+     *
+     * @return string[]
+     */
+    public static function uniqueIds(TrackRequest $request): array
+    {
+        $ids = [];
+        foreach ((array) $request->SelectionDetails as $selection) {
+            $ids[] = trim((string) $selection->TrackingNumberUniqueIdentifier);
+        }
+
+        return $ids;
+    }
+
+    /**
      * @param \EonFoundry\FedEx\TrackService\ComplexType\TrackSelectionDetail $selection
      */
     private static function trackingInfo($selection): array
@@ -112,7 +127,12 @@ final class RequestMapper
             $language = self::headerValue((string) $localization->LanguageCode);
             $country = self::headerValue((string) $localization->LocaleCode);
             if ($language !== '') {
-                return strtolower($language) . ($country === '' ? '' : '_' . strtoupper($country));
+                $language = strtolower($language);
+                if ($country === '' && $language === 'en') {
+                    $country = 'US';
+                }
+
+                return $language . ($country === '' ? '' : '_' . strtoupper($country));
             }
         }
 

@@ -80,6 +80,16 @@ final class RequestTest extends TestCase
         );
     }
 
+    public function testLanguageWithoutCountry(): void
+    {
+        $request = self::trackRequest('123456789012');
+        $request->ClientDetail->Localization->LanguageCode = 'EN';
+        $transport = new FakeTransport(self::answer('oauth-200'), self::answer('track-200'));
+        (new Request($transport, new ArrayTokenStore()))->getTrackReply($request);
+
+        self::assertSame('en_US', $transport->sent[1]['headers']['X-locale']);
+    }
+
     public function testTokenIsReused(): void
     {
         $transport = new FakeTransport(

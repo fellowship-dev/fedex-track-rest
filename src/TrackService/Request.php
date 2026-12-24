@@ -81,7 +81,7 @@ class Request
                 'Intermediate' => (int) ($trackRequest->Version->Intermediate ?? 0),
                 'Minor' => (int) ($trackRequest->Version->Minor ?? 0),
             ],
-        ]);
+        ], RequestMapper::uniqueIds($trackRequest));
         if ($returnStdClass) {
             return $reply;
         }

@@ -18,9 +18,14 @@ final class ReplyMapper
     /**
      * @param string[] $requested tracking numbers in the order of the request
      * @param array    $echo      TransactionDetail and Version of the request
+     * @param string[] $uniqueIds unique identifiers in the order of the request, '' where there is none
      */
-    public static function reply(Response $response, array $requested, array $echo): \stdClass
-    {
+    public static function reply(
+        Response $response,
+        array $requested,
+        array $echo,
+        array $uniqueIds = []
+    ): \stdClass {
         $data = $response->data();
         $failed = !empty($data['errors']);
         if ($failed) {
@@ -28,6 +33,9 @@ final class ReplyMapper
             $notifications = [];
             foreach (self::rows($data['errors']) as $error) {
                 $notifications[] = self::problem($severity, $error);
+            }
+            if ($notifications === []) {
+                throw new TransportException('FedEx answered with errors in an unknown format', $response->status());
             }
         } else {
             $notifications = self::alerts(self::at($data, 'output', 'alerts'));
@@ -39,7 +47,7 @@ final class ReplyMapper
             if ($results === [] && $notifications === []) {
                 throw new TransportException('FedEx answered without tracking results');
             }
-            foreach (self::inOrder($results, $requested) as $result) {
+            foreach (self::inOrder($results, $requested, $uniqueIds) as $result) {
                 $details[] = self::completedTrackDetail($result);
             }
         }
@@ -62,7 +70,7 @@ final class ReplyMapper
      * Callers read CompletedTrackDetails by position. FedEx does not document the order of its
      * results, so they are put in the order of the request, with an error where one is missing.
      */
-    private static function inOrder(array $results, array $requested): array
+    private static function inOrder(array $results, array $requested, array $uniqueIds): array
     {
         $byNumber = [];
         foreach ($results as $index => $result) {
@@ -79,39 +87,65 @@ final class ReplyMapper
                 $ordered[$position] = null;
                 continue;
             }
+            // FedEx uses numbers again. The unique identifier tells such parcels apart.
+            $choice = 0;
+            foreach ($byNumber[$key] as $candidate => $index) {
+                if (in_array($uniqueIds[$position] ?? '', self::uniqueIds($results[$index]), true)) {
+                    $choice = $candidate;
+                    break;
+                }
+            }
+            $index = $byNumber[$key][$choice];
             // The same number asked twice can come back once.
-            $index = count($byNumber[$key]) > 1 ? array_shift($byNumber[$key]) : $byNumber[$key][0];
+            if (count($byNumber[$key]) > 1) {
+                array_splice($byNumber[$key], $choice, 1);
+            }
             $used[$index] = true;
             $ordered[$position] = $results[$index];
         }
 
         $extra = array_values(array_diff_key($results, $used));
         if (count($missing) === 1 && count($extra) === 1
-            && strpos(self::normalized($requested[$missing[0]]), 'DT') === 0
+            && (count($requested) === 1 || strpos(self::normalized($requested[$missing[0]]), 'DT') === 0)
         ) {
-            // A door tag (DT and 12 digits) belongs to a parcel with a number of its own.
+            // A door tag (DT and 12 digits) belongs to a parcel with a number of its own,
+            // and the only result answers the only question.
             $ordered[$missing[0]] = $extra[0];
             $extra = [];
         }
         foreach ($missing as $position) {
             if ($ordered[$position] === null) {
-                $ordered[$position] = [
-                    'trackingNumber' => $requested[$position],
-                    'trackResults' => [['error' => [
-                        'code' => 'NO.RESULT',
-                        'message' => 'FedEx returned no result for this tracking number.',
-                    ]]],
-                ];
+                $ordered[$position] = ['trackingNumber' => $requested[$position]];
             }
         }
 
         return array_merge($ordered, $extra);
     }
 
+    /**
+     * @return string[]
+     */
+    private static function uniqueIds(array $result): array
+    {
+        $ids = [];
+        foreach (self::rows(self::at($result, 'trackResults')) as $track) {
+            $id = self::text(self::at($track, 'trackingNumberInfo', 'trackingNumberUniqueId'));
+            if ($id !== null) {
+                $ids[] = $id;
+            }
+        }
+
+        return $ids;
+    }
+
     private static function completedTrackDetail(array $result): array
     {
+        $nothing = [['error' => [
+            'code' => 'NO.RESULT',
+            'message' => 'FedEx returned no result for this tracking number.',
+        ]]];
         $details = [];
-        foreach (self::rows(self::at($result, 'trackResults')) as $track) {
+        foreach (self::rows(self::at($result, 'trackResults')) ?: $nothing as $track) {
             $details[] = self::trackDetail($track, self::at($result, 'trackingNumber'));
         }
 
@@ -197,7 +231,7 @@ final class ReplyMapper
                 'PaymentType' => 'paymentType',
             ]),
             'Shipper' => self::contact(self::at($track, 'shipperInformation', 'contact')),
-            'PossessionStatus' => self::at($shipment, 'beforePossessionStatus') === true ? 'SHIPPER' : null,
+            'PossessionStatus' => self::withShipper($shipment) ? 'SHIPPER' : null,
             'ShipperAddress' => self::address(self::at($track, 'shipperInformation', 'address')),
             'OriginLocationAddress' => self::address(self::at($origin, 'locationContactAndAddress', 'address')),
             'OriginStationId' => self::text(self::at($origin, 'locationId')),
@@ -242,18 +276,34 @@ final class ReplyMapper
         ];
     }
 
+    /**
+     * The schema names the field beforePossessionStatus. Recorded answers have
+     * possessionStatus instead, with the opposite meaning.
+     */
+    private static function withShipper(array $shipment): bool
+    {
+        return self::at($shipment, 'beforePossessionStatus') === true
+            || self::at($shipment, 'possessionStatus') === false;
+    }
+
     private static function statusDetail(array $track): array
     {
         $status = self::object($track, 'latestStatusDetail');
         $code = self::text(self::at($status, 'code')) ?? self::text(self::at($status, 'derivedCode'));
 
-        // The Track API gives the status no time of its own. The scan with the same code has it.
+        // The Track API gives the status no time of its own. The latest scan with the same code has it.
         $time = null;
+        $latest = null;
         foreach (self::rows(self::at($track, 'scanEvents')) as $event) {
             $codes = [self::text(self::at($event, 'eventType')), self::text(self::at($event, 'derivedStatusCode'))];
-            if ($code !== null && in_array($code, $codes, true)) {
-                $time = self::text(self::at($event, 'date'));
-                break;
+            $date = self::text(self::at($event, 'date'));
+            if ($code === null || $date === null || !in_array($code, $codes, true)) {
+                continue;
+            }
+            $seconds = (int) strtotime($date);
+            if ($latest === null || $seconds > $latest) {
+                $time = $date;
+                $latest = $seconds;
             }
         }
 
@@ -297,13 +347,16 @@ final class ReplyMapper
     {
         $identifiers = [];
         foreach (self::rows(self::at($track, 'additionalTrackingInfo', 'packageIdentifiers')) as $identifier) {
-            foreach (self::texts(self::at($identifier, 'value')) as $value) {
+            // The schema names the field value. Recorded answers have values.
+            $values = self::texts(self::at($identifier, 'values')) ?: self::texts(self::at($identifier, 'value'));
+            foreach ($values as $value) {
                 $identifiers[] = [
                     'PackageIdentifier' => [
                         'Type' => self::text(self::at($identifier, 'type')),
                         'Value' => $value,
                     ],
                     'TrackingNumberUniqueIdentifier' => self::text(self::at($identifier, 'trackingNumberUniqueId')),
+                    'CarrierCode' => self::text(self::at($identifier, 'carrierCode')),
                 ];
             }
         }
