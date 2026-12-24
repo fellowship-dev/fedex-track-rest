@@ -112,4 +112,4 @@ The tests make no network calls. Their [fixtures](tests/fixtures/README.md) quot
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The class and property names follow [php-fedex-api-wrapper](https://github.com/JeremyDunn/php-fedex-api-wrapper) by Jeremy Dunn, whose composer.json declares the MIT license.
