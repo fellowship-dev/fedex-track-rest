@@ -28,6 +28,7 @@ final class ComplexTypeTest extends TestCase
 
     public function testSettersAndArrays(): void
     {
+        // @phpstan-ignore-next-line (the setters are magic)
         $weight = (new ComplexType\Weight())->setUnits(new WeightUnits(WeightUnits::_KG))->setValue(2.5);
         $detail = new ComplexType\TrackDetail(['PackageWeight' => $weight, 'Unknown' => 1]);
 
@@ -43,18 +44,23 @@ final class ComplexTypeTest extends TestCase
         self::assertFalse(isset($detail->StatusDetail->Code));
         self::assertFalse(isset($detail->Events));
         self::assertFalse(isset($detail->Unknown));
+        // @phpstan-ignore-next-line (on purpose)
         self::assertNull($detail->Unknown);
     }
 
     public function testObjectOfAnotherClassIsRefused(): void
     {
+        $detail = new ComplexType\TrackDetail();
+
         $this->expectException(\TypeError::class);
-        (new ComplexType\TrackDetail())->PackageWeight = new ComplexType\Money();
+        // @phpstan-ignore-next-line (on purpose)
+        $detail->PackageWeight = new ComplexType\Money();
     }
 
     public function testUnknownMethod(): void
     {
         $this->expectException(\BadMethodCallException::class);
+        // @phpstan-ignore-next-line (on purpose)
         (new ComplexType\TrackDetail())->setNothing(1);
     }
 }

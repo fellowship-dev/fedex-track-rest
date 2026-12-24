@@ -12,7 +12,7 @@ use EonFoundry\FedEx\AbstractComplexType;
  * @property VersionId $Version
  * @property TrackSelectionDetail[] $SelectionDetails
  * @property int $TransactionTimeOutValueInMilliseconds
- * @property string[] $ProcessingOptions
+ * @property string[]|null $ProcessingOptions
  */
 class TrackRequest extends AbstractComplexType
 {

@@ -63,6 +63,7 @@ final class ReplyTest extends TestCase
             '2021-10-01T08:00:00',
             $detail->SpecialInstructions[0]->RequestedAppointmentTime->WindowDetails[0]->Window->Begins
         );
+        // @phpstan-ignore-next-line (null when FedEx sends no value)
         self::assertNull($detail->PossessionStatus);
     }
 
